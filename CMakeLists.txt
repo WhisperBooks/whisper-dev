@@ -20,6 +20,7 @@
 #                         (75;86;89;120 with CUDA 13+, which has no sm_50)
 #   WHISPER_DEV_BUNDLE_RUNTIMES  Linux: CUDA / ROCm runtimes into dlls/  ON
 #   WHISPER_DEV_CLEAN_DLLS  empty dlls/ of earlier builds' libraries first  ON
+#   WHISPER_DEV_PATCHES   patches/*.patch applied to the submodule's sources  ON
 #
 # The CPU backend is always built in every variant the platform supports
 # (GGML_CPU_ALL_VARIANTS); ggml picks the best one for the machine at run
@@ -103,6 +104,7 @@ option(CUDA_ALL             "CUDA architectures 50;75;86;89;120 instead of ggml'
 option(WHISPER_DEV_HIP_CMATH "Windows HIP with MSVC 14.51+: clang's device math declarations before <cmath>" ON)
 option(WHISPER_DEV_BUNDLE_RUNTIMES "Linux: copy the CUDA / ROCm runtime libraries the GPU backends need into dlls/" ON)
 option(WHISPER_DEV_CLEAN_DLLS "Remove the libraries of earlier builds from dlls/ before collecting this build's" ON)
+option(WHISPER_DEV_PATCHES "Apply patches/*.patch to the whisper.cpp sources before building" ON)
 set(WHISPER_DEV_HIP_TARGETS "gfx1030;gfx1100;gfx1101;gfx1102;gfx1200;gfx1201" CACHE STRING
     "AMD GPU architectures for HIP (only ones the HIP SDK has rocBLAS kernels for)")
 
@@ -252,6 +254,19 @@ if (NOT WIN32)
         "$<$<COMPILE_LANGUAGE:CUDA>:-Xcompiler=-ffile-prefix-map=${WHISPER_SRC}/=whisper.cpp/>")
 endif()
 
+# ---------------------------------------------------------------- patches
+# Faults in whisper.cpp that cannot wait for an upstream release: every
+# patches/*.patch is applied to the submodule's working tree (the submodule
+# stays pinned to its commit; git status shows it as modified). A patch
+# already there is left alone; one that no longer applies stops here.
+# cmake/apply_patches.cmake has the rest, and how to take them out again.
+set(WHISPER_DEV_PATCHES_APPLIED "")
+if (WHISPER_DEV_PATCHES)
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/apply_patches.cmake)
+else()
+    message(STATUS "whisper-dev: patches/ not looked at (WHISPER_DEV_PATCHES=OFF) - whisper.cpp is built as it is")
+endif()
+
 add_subdirectory(${WHISPER_SRC} whisper.cpp)
 
 # ---------------------------------------------------------------- collect
@@ -399,6 +414,15 @@ if (GIT_FOUND)
     if (_wcommit)
         string(APPEND _info "whisper.cpp: ${_wcommit}\n")
     endif()
+endif()
+# what was built is that commit plus these (names only)
+if (NOT WHISPER_DEV_PATCHES)
+    string(APPEND _info "Patches: not looked at (WHISPER_DEV_PATCHES=OFF) - the sources as they were\n")
+elseif (WHISPER_DEV_PATCHES_APPLIED)
+    string(REPLACE ";" ", " _patch_names "${WHISPER_DEV_PATCHES_APPLIED}")
+    string(APPEND _info "Patches: ${_patch_names}\n")
+else()
+    string(APPEND _info "Patches: none\n")
 endif()
 string(APPEND _info "CPU: all variants ${GGML_CPU_ALL_VARIANTS}\n")
 if (WHISPER_DEV_CUDA)

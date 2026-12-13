@@ -1,0 +1,3 @@
+# Patches for the whisper.cpp submodule (cmake/apply_patches.cmake): LF in
+# every checkout - the form they are tested in
+*.patch text eol=lf

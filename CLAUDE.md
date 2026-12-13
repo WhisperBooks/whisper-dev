@@ -21,9 +21,14 @@ history of whisper-dev zips 01 - 20 is there (its session 7).
 - Shell scripts need the executable bit in git (`git update-index
   --chmod=+x`); check after a push.
 - whisper.cpp is a submodule pinned to a commit: never `--remote`.
+  A change to its sources is a file in patches/ (zip 30: applied at
+  the configure step by cmake/apply_patches.cmake) - never an edited
+  source in a zip. THE OWNER REPORTS AND FIXES UPSTREAM BY HAND
+  (2026-12-12 18:53: "they don't like AI bug reports"): no patch and no
+  text from here goes upstream.
 - dlls/ is build output: only its .gitignore and README.md are tracked.
 
-Last number used: 29.
+Last number used: 30.
 
 ## What can be tested without the SDKs
 
@@ -32,9 +37,75 @@ Last number used: 29.
 - cmake/clean_dlls.cmake on a scratch folder; cmake/bundle_linux.cmake
   with MODULES / ROOTS pointing at a scratch "SDK" (a small shared
   library and a module linking it) and a stand-in patchelf on PATH.
+- cmake/apply_patches.cmake: `cmake -P cmake/apply_patches.cmake`,
+  again (already in), `-DREVERSE=ON` (taken out), on the submodule; on
+  a copy of cmake/, patches/ and whisper.cpp/src/whisper.cpp where
+  whisper.cpp is a plain folder inside a scratch repository, with no
+  repository at all, and as a CRLF checkout (core.autocrlf true).
 - `sh -n` on the scripts. Not testable without Docker and the SDKs: the
   image, CUDA / HIP compiles, real bundling - the owner's container build
   is their test.
+
+## Zip 30 (on top of c3a7a7c = zip 29): patches/ for whisper.cpp; the DTW abort mended
+Owner, 2026-12-12 18:38, EpubBuilder 0.0.775's debug log: Builder closed
+without warning, no FastMM5 report; the log's last line
+`WHISPER_ASSERT: ...whisper.cpp:9163: ggml_n_dims(a) == 3` (Hogfather,
+part 112, the second pass). The whole of it is Epubunum's
+notes/whisper-bugs.md 1. 18:50 "a whisper fix is beyond scope"; 2026-12-13
+00:16: "Changed my mind, we're going to have to fix the whisper bug after
+all". Files: patches/0001-dtw-one-audio-token.patch (new),
+cmake/apply_patches.cmake (new), .gitattributes (new), CMakeLists.txt,
+README.md, CLAUDE.md.
+- THE FAULT (whisper.cpp 1.9.6, 96ec4d9, DTW token times): a window
+  whose decode ends in <|0.02|> advances 2 frames; n_frames / 2 = 1
+  audio token; ggml_n_dims() of n_heads x n_tokens x 1 is 2, and
+  median_filter asserts 3 (9163) - abort(). dtw_and_backtrace asserts
+  the same way one step later (9059).
+- THE PATCH: whisper_exp_compute_token_level_timestamps_dtw returns
+  before any tensor work when n_frames / 2 < 2, each text token's t_dtw
+  = seek (what one column aligns to). 17 lines, nothing else touched.
+- THE MECHANISM (new - the submodule could not be changed from a zip):
+  CMakeLists.txt includes cmake/apply_patches.cmake before
+  add_subdirectory: every patches/*.patch, by name, with git apply.
+  Already in: left alone (no recompile). Neither in nor applying:
+  FATAL_ERROR with git's message. WHISPER_DEV_PATCHES=OFF: not looked
+  at. `cmake -DREVERSE=ON -P cmake/apply_patches.cmake` takes them out
+  (BEFORE THE SUBMODULE IS MOVED). BUILD-INFO.txt: "Patches: <names>".
+  Two things git does that the script guards against: run in a plain
+  folder inside another repository it skips every path AND REPORTS
+  SUCCESS (GIT_CEILING_DIRECTORIES, and --numstat must list a file);
+  line ends (--ignore-whitespace; .gitattributes keeps *.patch LF).
+- git status: "modified: whisper.cpp (modified content)" from the first
+  build on. Expected; a commit of whisper-dev does not take it (the
+  gitlink is the commit). .gitmodules' `ignore = dirty` would hide it -
+  NOT DONE (it would hide a hand edit too).
+- TESTED here (Linux x64, gcc 13, the submodule at 96ec4d9):
+  the script on the submodule (applied / already in / taken out / not
+  in; yesterday's hand-applied patch is found as already in; an edit
+  where the patch goes stops both directions); on a plain folder inside
+  a scratch repository, with no repository, on a CRLF checkout
+  (core.autocrlf true: the file stays all CRLF; false: applies, the 17
+  lines LF). The configure with the GPU backends off: "patches/0001-...
+  applied to whisper.cpp", BUILD-INFO's Patches line, libwhisper.so
+  1.9.6 built from it; a second configure "already in", nothing
+  compiled again; -DWHISPER_DEV_PATCHES=OFF. The function itself,
+  compiled from the patched tree into a test program: n_frames 2 and 3
+  return with the text tokens' t_dtw = seek, time stamp tokens left; the
+  alignment's tensor steps with 2, 3, 8, 40 audio tokens as before; the
+  pinned source with 1 audio token gives the log's assert.
+- NOT RUN: Windows, build.bat, the container, CUDA / Vulkan / HIP; a
+  real model and audio (no reproducer: the owner replaced Hogfather's
+  audio). THAT THE DECODER GAVE <|0.02|> THAT DAY IS INFERRED.
+- TO SEE on Windows: build.bat's configure prints "whisper-dev:
+  patches/0001-dtw-one-audio-token.patch applied to whisper.cpp"; only
+  whisper.cpp's own source compiles again (whisper.dll, the examples
+  link) - not CUDA, not the HIP tree; dlls\BUILD-INFO.txt has
+  "Patches: 0001-dtw-one-audio-token". The next build.bat: "already in
+  whisper.cpp".
+- FOUND, NOT FIXED: the Windows libraries carry the build machine's
+  source path (the assert's text in EpubBuilder's log) -
+  -ffile-prefix-map is set under `if (NOT WIN32)` only; MSVC's
+  /d1trimfile: is the thing to try.
 
 ## Zip 29 (on top of zip 28): dlls/ is emptied when the compiling starts
 Owner, 2026-11-24 20:48, the Linux build of 1.9.6 running: "we're about

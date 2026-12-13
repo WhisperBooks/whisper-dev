@@ -24,6 +24,41 @@ The `whisper.cpp` submodule is pinned to a commit: `--remote` would move it
 to the branch head, and TWhisper's layout check is tied to the whisper.h it was
 generated from.
 
+## Patches to whisper.cpp
+
+A fault in whisper.cpp that cannot wait for a release is mended by a file
+in `patches/`. The configure step applies every `patches/*.patch`, in the
+order of their names, to the submodule's sources
+(`cmake/apply_patches.cmake`, with `git apply`) - in `build.bat`,
+`build.sh`, the container build and a plain `cmake -B`. The submodule
+stays at its commit: from the first build on `git status` shows
+`whisper.cpp` as "modified content" - that is the patches, and a commit
+here does not take them. `dlls/BUILD-INFO.txt` names the patches a build
+has (`Patches: ...`).
+
+- `0001-dtw-one-audio-token.patch` - whisper.cpp 1.9.6 with DTW token
+  times: a 30 s window whose decode ended in the time stamp 0.02 left the
+  alignment one audio token, and the program was ended without a message
+  (`WHISPER_ASSERT: ...whisper.cpp:9163: ggml_n_dims(a) == 3`, then
+  `abort()`). With the patch such a window is not aligned: its tokens get
+  the window's start. The patch's first lines have the rest.
+
+A patch already in the sources is left alone (nothing is compiled again
+for it). One that no longer applies stops the configure step with git's
+message: when the submodule has been moved to a whisper.cpp that has the
+fix, delete the patch.
+
+Before the submodule is moved, take the patches out - git does not check
+out another commit over a file changed here:
+
+```
+cmake -DREVERSE=ON -P cmake/apply_patches.cmake
+```
+
+`cmake -P cmake/apply_patches.cmake` puts them back without a build.
+`-DWHISPER_DEV_PATCHES=OFF` builds the sources as they are - while a fix
+is being written in the submodule by hand, for one.
+
 ## Prerequisites
 
 | | Windows | Linux | macOS |
@@ -74,6 +109,7 @@ Extra arguments to `build.bat` / `build.sh` go to the configure step:
 | `WHISPER_DEV_BLAS` | OFF | OpenBLAS backend (whisper.cpp always uses one that is present, so it takes the choice away) |
 | `WHISPER_DEV_OPENVINO` | OFF | OpenVINO encoder (links into whisper, which then needs OpenVINO everywhere) |
 | `WHISPER_DEV_BUNDLE_RUNTIMES` | ON | Linux: the CUDA / ROCm runtime libraries into `dlls/` (needs `patchelf`; see below) |
+| `WHISPER_DEV_PATCHES` | ON | `patches/*.patch` applied to the submodule's sources at the configure step (above); OFF builds the sources as they are |
 | `WHISPER_DEV_CLEAN_DLLS` | ON | every build removes the libraries of earlier builds from `dlls/`: `build.sh` / `build.bat` as soon as the configure step is through (a build that stops leaves the folder empty, not the old set), and again before the new ones are copied |
 
 A required SDK that is missing stops the configure step with a message; pass
@@ -90,7 +126,8 @@ and the folder is what gets shipped. `-DWHISPER_DEV_CLEAN_DLLS=OFF` keeps
 them. **`dlls/BUILD-INFO.txt`** says what the folder holds: when it was
 configured, the system and the glibc it was built against (a host build
 and a container build fill the same folder), the compiler, whisper.cpp's
-commit, the backends, the CUDA toolkit and architectures, the HIP targets.
+commit and the patches on it, the backends, the CUDA toolkit and
+architectures, the HIP targets.
 
 On Windows:
 
